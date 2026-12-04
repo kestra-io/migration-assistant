@@ -59,7 +59,7 @@ For the Anthropic API provider, install the `anthropic` extra (the Claude Code a
 uv tool install 'kestra-migration-assistant[anthropic] @ git+https://github.com/kestra-io/migration-assistant@main'
 ```
 
-`uv tool upgrade kestra-migration-assistant` updates a uv installation to the latest version on `main` and keeps its extras. `kestra-migrate --version` shows the version you have. To pin a release, replace `@main` with its tag, such as `@v1.2.0`. The tags are on the [releases page](https://github.com/kestra-io/migration-assistant/releases).
+`uv tool upgrade kestra-migration-assistant` updates a uv installation to the latest version on `main` and keeps its extras. `kestra-migrate --version` shows the version you have. To pin a release, replace `@main` with its tag, such as `@v1.2.1`. The tags are on the [releases page](https://github.com/kestra-io/migration-assistant/releases).
 
 ## What a run looks like
 
