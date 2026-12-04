@@ -288,9 +288,11 @@ def first_screen(term: Terminal, use_model: bool, n_questions: int) -> None:
 
 # ------------------------------------------------------------------ the interview
 
-def interview_questions(use_model: bool) -> list[dict]:
+def interview_questions(use_model: bool, idle: bool = False) -> list[dict]:
+    """The estate questions asked before the analysis. `idle`: also those not answered that a re-run leaves to the
+    file (`needs:` in answers.yaml), for results another version made."""
     from .stages import planner
-    return [q for q in planner.questions() if q.get("estate") and q.get("phase") == "interview"
+    return [q for q in planner.questions(idle=idle) if q.get("estate") and q.get("phase") == "interview"
             and (use_model or not q.get("needs_model"))]
 
 

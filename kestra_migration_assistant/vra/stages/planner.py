@@ -227,8 +227,9 @@ def _about(members: list[str], by_key: dict) -> list[str]:
     return out
 
 
-def questions(loaded: dict | None = None) -> list[dict]:
-    """Every empty answer line of answers.yaml as a question, estate questions first:
+def questions(loaded: dict | None = None, idle: bool = False) -> list[dict]:
+    """Every empty answer line of answers.yaml as a question, estate questions first (`idle`: also the estate
+    questions not answered that have no answer line now, `needs:` in the file):
     {"id", "question", "options", "default", "settles", "blocks", "needs_model", "group", "estate", "phase",
     "several", "about" (the workflows it is about), "list" (a group of suggestions: [(question, suggested)]),
     "defect"}."""
@@ -239,7 +240,7 @@ def questions(loaded: dict | None = None) -> list[dict]:
     rew = Y.registry().get("_rewords") or {}
     out = []
     for k, e, _ea in Y.estate_rows(its, loaded):
-        if not k.startswith("estate.") or "answer" not in e or not Y.is_open(e.get("answer")):
+        if not k.startswith("estate.") or not Y.is_open(e.get("answer")) or ("answer" not in e and not idle):
             continue
         est = by_key[k]
         opts, default = _options_of(est, None, e, loaded)
