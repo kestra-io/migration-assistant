@@ -266,12 +266,16 @@ def main(argv: list[str] | None = None, extensions: tuple = (), prog: str = "kes
     from kestra_migration_assistant.vra import model
     model.STOP.clear()
     model.LIMIT["message"] = model.LIMIT["code"] = None
+    reused = False
     if asking:                          # the model chosen for this estate is kept in its output folder
         try:
             C.configure_export(args.export, args.out)
         except C.EstateError as e:
             print(f"{prog}: {e}", file=sys.stderr)
             return 2
+        stop, reused = earlier_results(prog, asking)    # before the model: starting fresh leaves no model chosen
+        if stop is not None:
+            return stop
     if getattr(args, "no_model", False):
         os.environ["VRO_NO_MODEL"] = "1"
     elif hasattr(args, "no_model") and args.cmd in ("run", "understand", "brief", "all", "assess"):
@@ -282,6 +286,8 @@ def main(argv: list[str] | None = None, extensions: tuple = (), prog: str = "kes
     except C.EstateError as e:
         print(f"{prog}: {e}", file=sys.stderr)
         return 2
+    if args.cmd == "run" and not asking:
+        earlier_results(prog, asking)   # reused, said in one line
     old = C.old_layout_message(C.STAGES)
     if old:
         print(f"{prog}: {old}", file=sys.stderr)
@@ -318,7 +324,7 @@ def main(argv: list[str] | None = None, extensions: tuple = (), prog: str = "kes
         model.GATE = cost_gate(yes=bool(getattr(args, "yes", False)), always=asking)
     try:
         if asking:
-            return _run_interactive(term)
+            return _run_interactive(term, reused)
         if args.cmd == "run":
             return _run_with_progress(stages)
         for s in stages:
@@ -343,6 +349,54 @@ def main(argv: list[str] | None = None, extensions: tuple = (), prog: str = "kes
 
 
 LIMIT_EXIT = 75                 # EX_TEMPFAIL: the model's limit ran out; the same command works once it resets
+
+
+def earlier_results(prog: str, asking: bool) -> tuple[int | None, bool]:
+    """Results another version made in the output folder. Typed in a terminal, the person chooses: reuse them (the
+    answers are kept, and the estate questions they don't answer are asked), or start fresh (they are moved aside,
+    named with their version and day, and the run is a first run, with their model cache). A batch run reuses them and says so in one line.
+    Results this version made, or none: nothing to say. Returns (an exit code to stop with, or None; reused)."""
+    from kestra_migration_assistant import __version__
+    made = outdir.made_by(C.STAGES)
+    if not made or made[0] == __version__:
+        return None, False
+    version, day = made
+    to = outdir.aside(C.STAGES, version, day)
+    if not asking:
+        print(f"These results were made by kestra-migrate {version} on {day}: this run ({__version__}) reuses them "
+              f"and your answers. To start fresh, move {C.rel(C.STAGES)} aside (to {C.rel(to)}) and run the same "
+              "command again.", flush=True)
+        return None, True
+    from kestra_migration_assistant.vra import interactive as I
+    term = I.Terminal()
+    term.say()
+    term.say(f"These results were made by kestra-migrate {version} on {day}; this is {__version__}.")
+    term.say("1. Reuse them: your answers are kept, and you answer the estate questions they don't (suggested)",
+             "    ")
+    term.say(f"2. Start fresh: they are moved aside, to {C.rel(to)}, and this runs as the first time (cached model "
+             "replies are reused)", "    ")
+    try:
+        while (a := term.read("  Choose 1-2, Enter for 1, q to quit: ").lower()) not in ("", "1", "2"):
+            if a in ("q", "quit"):
+                raise I.Quit()
+            term.say("Type 1 or 2, or q.", "  ")
+    except I.Quit:
+        term.say("Nothing changed.")
+        return 0, False
+    if a != "2":
+        return None, True
+    try:
+        os.rename(C.STAGES, to)
+    except OSError as e:
+        print(f"{prog}: cannot move {C.STAGES} aside: {e.strerror}. Move it yourself and run the same command again",
+              file=sys.stderr)
+        return 2, False
+    cache = os.path.join(to, os.path.relpath(C.STAGE_CACHE, C.STAGES))
+    if os.path.isdir(cache):            # a prompt that hasn't changed is not billed again
+        import shutil
+        shutil.copytree(cache, C.STAGE_CACHE)
+    term.say(f"Moved to {C.rel(to)}.")
+    return None, False
 
 
 def cost_gate(yes: bool = False, confirm=None, out=None, always: bool = False):
@@ -648,14 +702,15 @@ def _write_brief(log: RunLog) -> None:
         PROGRESS.clear()
 
 
-def _run_interactive(term) -> int:
+def _run_interactive(term, reused: bool = False) -> int:
     """`run` typed in a terminal. The first time: the model, the export read, the first screen, the interview, the
     analysis (asked for before anything is billed, one progress line), then the brief at once, with every question
     that has a suggestion assumed and listed in it. It ends with a short summary, the brief's link, an offer to open
     it, and one line: run the same command again to sharpen it. Run again on an estate that has a brief and nothing
     to ask before the analysis, it re-runs only what changed, asks the few questions that sharpen the brief most (q
     stops), writes it again and ends the same way. "Done in" is the tool's own working time, not the time spent
-    answering. What each step did in detail is in data/run.log."""
+    answering. What each step did in detail is in data/run.log. `reused`: the results another version made are
+    reused, so the estate questions they don't answer are asked too, even those a re-run leaves to the file."""
     from kestra_migration_assistant.vra import interactive as I
     from kestra_migration_assistant.vra import model
     from kestra_migration_assistant.vra.stages import assess, estimate
@@ -678,7 +733,7 @@ def _run_interactive(term) -> int:
                 _run_stage_logged(s, log)
         finally:
             assess.NAME_DOMAINS = True
-        qs = I.interview_questions(use_model)
+        qs = I.interview_questions(use_model, idle=reused)
         again = I.has_brief() and not qs            # run again: no first screen, the questions that sharpen it
         if not again:
             I.first_screen(term, use_model, len(qs))

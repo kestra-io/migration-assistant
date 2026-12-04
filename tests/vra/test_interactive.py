@@ -13,7 +13,11 @@ with their specs, no model):
 - the same answers.yaml run again in batch mode in a fresh folder gives the same brief;
 - the brief's counts are the file's, counted from the file itself;
 - the re-planning reply is validated and only what refers to open questions and given answers is applied; a
-  changed answer reopens what it closed.
+  changed answer reopens what it closed;
+- on results another version made, typed: it says which version and asks, reuse them (the answers kept, and the
+  estate questions they don't answer asked) or start fresh (moved aside by version and day, never read as input,
+  and a first run that keeps the model cache); in batch it reuses them and says how to start fresh in one line;
+  on this version's, as before.
 """
 from __future__ import annotations
 
@@ -662,3 +666,125 @@ def test_in_the_container_the_brief_is_named_from_the_mounted_folder(tmp_path, m
     assert "file://" not in out
     assert "The brief is in the folder you mounted: review/kestra-assessment/index.html" in out
     assert out.rstrip().endswith(AGAIN) and not OPENED
+
+
+# ------------------------------------------------------------------ results another version made
+
+def _made_by(export: str, version: str = "1.1.0", day: str = "2026-11-02") -> None:
+    """The results in the export's output folder, as `version` would have left them on `day`: the footer of their
+    pages is the only place a version is written."""
+    out = os.path.join(export, "kestra-assessment")
+    for page in (os.path.join(out, "report", "BRIEF.md"), os.path.join(out, "index.html")):
+        text = open(page, encoding="utf-8").read()
+        text, n = re.subn(r"(Assistant for vRA )\S+( · model: .*? · run on )\d{4}-\d{2}-\d{2}",
+                          rf"\g<1>{version}\g<2>{day}", text)
+        assert n, page
+        open(page, "w", encoding="utf-8").write(text)
+
+
+def _version_of(out_dir: str) -> str:
+    return re.search(r"Assistant for vRA (\S+) ·", open(os.path.join(out_dir, "report", "BRIEF.md"),
+                                                       encoding="utf-8").read()).group(1)
+
+
+def _answered_by_1_0_0(tmp) -> str:
+    """The 1.0.0 upgrade fixture (every item answered) with the footer 1.0.0 wrote on its brief, which the fixture
+    leaves out: what a prospect has when they run this version on a folder an earlier version assessed."""
+    import webhooks as W
+    export = tmp / "upgrade"
+    for label in ("detection", "triage"):
+        W.copy(os.path.join(CONFORMANCE, label, "vro"), export / label)
+    shutil.copytree(os.path.join(CONFORMANCE, "upgrade", "1.0.0"), export / "kestra-assessment")
+    (export / "kestra-assessment" / "report").mkdir()
+    (export / "kestra-assessment" / "report" / "BRIEF.md").write_text(
+        "Kestra Migration Assistant for vRA 1.0.0 · model: claude-opus-5-5 · run on 2026-10-09 · Kestra plugin "
+        "catalog snapshot of 2026-09-30\n", encoding="utf-8")
+    return str(export)
+
+
+def test_reusing_another_versions_results_keeps_the_answers_and_asks_the_estate_questions_they_dont_answer(
+        tmp_path, monkeypatch):
+    """A fully answered folder from 1.0.0: this version's estate questions are not in its file, and a re-run leaves
+    them to the file (`needs:`). Before 1.2.1 the run went straight to the old brief, said nothing and asked
+    nothing."""
+    from kestra_migration_assistant import __version__
+    from kestra_migration_assistant.vra.stages import your_input as Y
+    export = _answered_by_1_0_0(tmp_path)
+    before = _answers(export)
+    code, out, person = _typed_run(monkeypatch, export, [""])          # Enter: reuse them
+    assert code == 0
+    assert (f"These results were made by kestra-migrate 1.0.0 on 2026-10-09; this is {__version__}."
+            in out)
+    assert person.seen[0]["prompt"] == "  Choose 1-2, Enter for 1, q to quit: "
+    assert "Read:" in out and "Question 1 of" in out                     # the first screen, then the interview
+    asked = [k for k, e in Y.load()["entries"].items() if k.startswith("estate.") and not Y.is_open(e.get("answer"))]
+    assert asked                                                         # answered in this run: none were before
+    assert not [e for e in before.get("estate") or [] if not Y.is_open(e.get("answer"))]
+    for e in before.get("answered") or []:                               # every answer 1.0.0 recorded is kept
+        if e.get("answer"):
+            assert e["answer"] in open(Y.C.ANSWERS, encoding="utf-8").read(), e["id"]
+    assert not [p for p in os.listdir(export) if p.startswith("kestra-assessment-")]
+    assert _version_of(os.path.join(export, "kestra-assessment")) == __version__
+    code, out, person = _typed_run(monkeypatch, export, [""])          # now this version's results: as before
+    assert code == 0 and "made by kestra-migrate" not in out and "Read:" not in out
+
+
+def test_starting_fresh_moves_the_results_aside_by_version_and_day_and_runs_as_the_first_time(tmp_path, monkeypatch):
+    from kestra_migration_assistant import __version__
+    from kestra_migration_assistant.vra import outdir
+    export = _export(tmp_path)
+    assert _run(monkeypatch, export, None)[0] == 0
+    first = _brief(export)
+    _made_by(export)
+    old = open(os.path.join(export, "kestra-assessment", "your-input", "answers.yaml"), encoding="utf-8").read()
+    cache = pathlib.Path(export, "kestra-assessment", "data", "model-cache")
+    cache.mkdir(parents=True, exist_ok=True)
+    (cache / "a-cached-reply.json").write_text('{"result": "{}"}', encoding="utf-8")
+    code, out, person = _typed_run(monkeypatch, export, ["2"])
+    assert code == 0
+    aside = os.path.join(export, "kestra-assessment-1.1.0-2026-11-02")
+    assert "Moved to review/kestra-assessment-1.1.0-2026-11-02." in out
+    assert open(os.path.join(aside, "your-input", "answers.yaml"), encoding="utf-8").read() == old
+    assert _version_of(aside) == "1.1.0" and _version_of(os.path.join(export, "kestra-assessment")) == __version__
+    assert "Read:" in out and "Before the analysis" in out               # a first run: the first screen, the interview
+    assert (pathlib.Path(export, "kestra-assessment", "data", "model-cache", "a-cached-reply.json").read_text(
+        encoding="utf-8") == '{"result": "{}"}')                          # unchanged prompts aren't billed again
+    assert sum(_brief(export)["counts"].values()) == sum(first["counts"].values())   # the results aside aren't read
+    assert outdir.skipped(export, "kestra-assessment-1.1.0-2026-11-02")
+    import zipfile
+    with zipfile.ZipFile(tmp_path / "shared.zip", "w") as z:            # nor a ZIP of them
+        z.writestr("kestra-assessment-1.1.0-2026-11-02/index.html", "<html></html>")
+    assert outdir.own_output_zip(str(tmp_path / "shared.zip"))
+    _made_by(export)                                                     # a second time: a name of its own
+    _typed_run(monkeypatch, export, ["2"])
+    assert os.path.isdir(aside + "-2")
+
+
+def test_a_batch_run_reuses_another_versions_results_and_says_how_to_start_fresh_in_one_line(tmp_path, monkeypatch):
+    from kestra_migration_assistant import __version__
+    from kestra_migration_assistant.vra.stages import planner
+    from kestra_migration_assistant.vra.stages import your_input as Y
+    export = _export(tmp_path)
+    assert _run(monkeypatch, export, None)[0] == 0
+    q = next(q for q in planner.questions() if not q["estate"])
+    Y.set_answer(q["id"], "the platform team")
+    _made_by(export)
+    code, out = _run(monkeypatch, export, None)                          # NoInput: it never waits
+    assert code == 0
+    said = [line for line in out.splitlines() if "made by" in line]
+    assert said == [f"These results were made by kestra-migrate 1.1.0 on 2026-11-02: this run ({__version__}) "
+                     "reuses them and your answers. To start fresh, move review/kestra-assessment aside (to "
+                     "review/kestra-assessment-1.1.0-2026-11-02) and run the same command again."]
+    assert Y.load()["entries"][q["id"]]["answer"] == "the platform team"
+    assert not os.path.exists(os.path.join(export, "kestra-assessment-1.1.0-2026-11-02"))
+    assert "made by" not in _run(monkeypatch, export, None)[1]           # now this version's: as before
+
+
+def test_q_at_the_version_question_changes_nothing(tmp_path, monkeypatch):
+    export = _export(tmp_path)
+    assert _run(monkeypatch, export, None)[0] == 0
+    _made_by(export)
+    code, out, person = _typed_run(monkeypatch, export, ["q"])
+    assert code == 0 and out.rstrip().endswith("Nothing changed.")
+    assert _version_of(os.path.join(export, "kestra-assessment")) == "1.1.0"
+    assert sorted(os.listdir(export)) == ["kestra-assessment", "review", "review-vra"]
