@@ -2,13 +2,30 @@
 
 Every release of the Kestra Migration Assistant for vRA. Versions follow [semantic versioning](https://semver.org).
 
-## Unreleased
+## 1.2.1 (2026-12-04)
+
+### Changes
+
+- `kestra-migrate vra run` on a folder another version assessed now says which version made the results, and
+  asks whether to reuse them or start fresh. Reuse keeps your answers and asks the estate questions they don't
+  answer. Start fresh moves the old results aside to `kestra-assessment-<version>-<date>` (their version and date)
+  and runs as the first time. With `--batch`, it reuses them and says in one line how to start fresh. 1.2.0 went
+  straight to the old results and asked nothing.
 
 ### Fixes
 
+- On Windows, with Claude Code installed through npm, the analysis now works. 1.2.0 put the prompt on the command
+  line, where Windows cut it at its first line, so the first call failed. The prompt now goes to Claude Code on its
+  input, as UTF-8. Thanks to @Pranjulchaurasiya for the report and the fix.
 - The container image is rebuilt on the current `python:3.12-slim`, takes the Debian security updates published
-  since that base was built, and no longer ships pip, which nothing runs in it. This fixes the image's known CVEs
+  since that base was built, and no longer ships pip, which nothing in it runs. This fixes the image's known CVEs
   in apt, zlib, xz, ca-certificates and pip (high: CVE-2026-109518 in apt, CVE-2026-85091 in zlib).
+- Dependencies are updated: `anthropic` 2.13.0 in the image (it was 1.13.0), PyYAML 6.0.4, and the CI actions.
+
+### If you're upgrading
+
+Update a uv installation with `uv tool upgrade kestra-migration-assistant`, or pull the image
+`ghcr.io/kestra-io/migration-assistant:1.2.1`. The files an assessment writes don't change.
 
 ## 1.2.0 (2026-11-03)
 
