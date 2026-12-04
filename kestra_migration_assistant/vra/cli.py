@@ -354,7 +354,7 @@ LIMIT_EXIT = 75                 # EX_TEMPFAIL: the model's limit ran out; the sa
 def earlier_results(prog: str, asking: bool) -> tuple[int | None, bool]:
     """Results another version made in the output folder. Typed in a terminal, the person chooses: reuse them (the
     answers are kept, and the estate questions they don't answer are asked), or start fresh (they are moved aside,
-    named with their version and day, and the run is a first run). A batch run reuses them and says so in one line.
+    named with their version and day, and the run is a first run, with their model cache). A batch run reuses them and says so in one line.
     Results this version made, or none: nothing to say. Returns (an exit code to stop with, or None; reused)."""
     from kestra_migration_assistant import __version__
     made = outdir.made_by(C.STAGES)
@@ -373,7 +373,8 @@ def earlier_results(prog: str, asking: bool) -> tuple[int | None, bool]:
     term.say(f"These results were made by kestra-migrate {version} on {day}; this is {__version__}.")
     term.say("1. Reuse them: your answers are kept, and you answer the estate questions they don't (suggested)",
              "    ")
-    term.say(f"2. Start fresh: they are moved aside, to {C.rel(to)}, and this runs as the first time", "    ")
+    term.say(f"2. Start fresh: they are moved aside, to {C.rel(to)}, and this runs as the first time (cached model "
+             "replies are reused)", "    ")
     try:
         while (a := term.read("  Choose 1-2, Enter for 1, q to quit: ").lower()) not in ("", "1", "2"):
             if a in ("q", "quit"):
@@ -390,6 +391,10 @@ def earlier_results(prog: str, asking: bool) -> tuple[int | None, bool]:
         print(f"{prog}: cannot move {C.STAGES} aside: {e.strerror}. Move it yourself and run the same command again",
               file=sys.stderr)
         return 2, False
+    cache = os.path.join(to, os.path.relpath(C.STAGE_CACHE, C.STAGES))
+    if os.path.isdir(cache):            # a prompt that hasn't changed is not billed again
+        import shutil
+        shutil.copytree(cache, C.STAGE_CACHE)
     term.say(f"Moved to {C.rel(to)}.")
     return None, False
 

@@ -16,7 +16,8 @@ with their specs, no model):
   changed answer reopens what it closed;
 - on results another version made, typed: it says which version and asks, reuse them (the answers kept, and the
   estate questions they don't answer asked) or start fresh (moved aside by version and day, never read as input,
-  and a first run); in batch it reuses them and says how to start fresh in one line; on this version's, as before.
+  and a first run that keeps the model cache); in batch it reuses them and says how to start fresh in one line;
+  on this version's, as before.
 """
 from __future__ import annotations
 
@@ -736,6 +737,9 @@ def test_starting_fresh_moves_the_results_aside_by_version_and_day_and_runs_as_t
     first = _brief(export)
     _made_by(export)
     old = open(os.path.join(export, "kestra-assessment", "your-input", "answers.yaml"), encoding="utf-8").read()
+    cache = pathlib.Path(export, "kestra-assessment", "data", "model-cache")
+    cache.mkdir(parents=True, exist_ok=True)
+    (cache / "a-cached-reply.json").write_text('{"result": "{}"}', encoding="utf-8")
     code, out, person = _typed_run(monkeypatch, export, ["2"])
     assert code == 0
     aside = os.path.join(export, "kestra-assessment-1.1.0-2026-11-02")
@@ -743,6 +747,8 @@ def test_starting_fresh_moves_the_results_aside_by_version_and_day_and_runs_as_t
     assert open(os.path.join(aside, "your-input", "answers.yaml"), encoding="utf-8").read() == old
     assert _version_of(aside) == "1.1.0" and _version_of(os.path.join(export, "kestra-assessment")) == __version__
     assert "Read:" in out and "Before the analysis" in out               # a first run: the first screen, the interview
+    assert (pathlib.Path(export, "kestra-assessment", "data", "model-cache", "a-cached-reply.json").read_text(
+        encoding="utf-8") == '{"result": "{}"}')                          # unchanged prompts aren't billed again
     assert sum(_brief(export)["counts"].values()) == sum(first["counts"].values())   # the results aside aren't read
     assert outdir.skipped(export, "kestra-assessment-1.1.0-2026-11-02")
     import zipfile
