@@ -6,7 +6,7 @@
 #
 # /work is the working folder: mount the export folder inside it, under its own name, so the estate keeps its name.
 # A Claude Code login cannot be used in a container: an Anthropic API key, an OpenAI-compatible endpoint, or no model.
-FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 
 ARG VERSION=dev
 LABEL org.opencontainers.image.title="Kestra Migration Assistant for vRA" \
